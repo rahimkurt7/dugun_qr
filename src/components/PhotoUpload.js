@@ -1,7 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import { useDropzone } from 'react-dropzone';
-import { Camera, Upload, User, Send } from 'lucide-react';
+import { Camera, Upload, User, Send, TestTube } from 'lucide-react';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { storage, db } from '../firebase';
@@ -25,6 +25,31 @@ const PhotoUpload = () => {
     multiple: true
   });
 
+  // Test Firebase bağlantısı
+  const testFirebaseConnection = async () => {
+    try {
+      console.log('Testing Firebase connection...');
+      
+      // Storage test
+      const testRef = ref(storage, 'test/test.txt');
+      const testBlob = new Blob(['test'], { type: 'text/plain' });
+      await uploadBytes(testRef, testBlob);
+      console.log('Storage test successful');
+      
+      // Firestore test
+      const testDoc = await addDoc(collection(db, 'test'), {
+        test: true,
+        timestamp: serverTimestamp()
+      });
+      console.log('Firestore test successful, doc ID:', testDoc.id);
+      
+      toast.success('Firebase bağlantısı başarılı!');
+    } catch (error) {
+      console.error('Firebase test failed:', error);
+      toast.error(`Firebase test hatası: ${error.message}`);
+    }
+  };
+
   const handleUpload = async () => {
     if (uploadedPhotos.length === 0) {
       toast.error('Lütfen en az bir fotoğraf seçin');
@@ -32,26 +57,33 @@ const PhotoUpload = () => {
     }
 
     setUploading(true);
-    const uploadPromises = uploadedPhotos.map(async (file) => {
-      try {
-        const storageRef = ref(storage, `events/${eventId}/${Date.now()}_${file.name}`);
-        const snapshot = await uploadBytes(storageRef, file);
-        const downloadURL = await getDownloadURL(snapshot.ref);
-        
-        return {
-          url: downloadURL,
-          name: file.name,
-          size: file.size,
-          timestamp: serverTimestamp()
-        };
-      } catch (error) {
-        console.error('Upload error:', error);
-        throw error;
-      }
-    });
-
+    
     try {
+      // Firebase Storage'a yükleme
+      const uploadPromises = uploadedPhotos.map(async (file) => {
+        try {
+          console.log('Uploading file:', file.name);
+          const storageRef = ref(storage, `events/${eventId}/${Date.now()}_${file.name}`);
+          const snapshot = await uploadBytes(storageRef, file);
+          console.log('File uploaded to storage:', file.name);
+          
+          const downloadURL = await getDownloadURL(snapshot.ref);
+          console.log('Download URL obtained:', downloadURL);
+          
+          return {
+            url: downloadURL,
+            name: file.name,
+            size: file.size,
+            timestamp: serverTimestamp()
+          };
+        } catch (error) {
+          console.error('Storage upload error for file:', file.name, error);
+          throw new Error(`Dosya yükleme hatası: ${file.name} - ${error.message}`);
+        }
+      });
+
       const uploadedFiles = await Promise.all(uploadPromises);
+      console.log('All files uploaded successfully:', uploadedFiles.length);
       
       // Firestore'a kaydet
       const photoData = {
@@ -61,14 +93,16 @@ const PhotoUpload = () => {
         uploadedAt: serverTimestamp()
       };
 
-      await addDoc(collection(db, 'photos'), photoData);
+      console.log('Saving to Firestore:', photoData);
+      const docRef = await addDoc(collection(db, 'photos'), photoData);
+      console.log('Document written with ID:', docRef.id);
       
       toast.success(`${uploadedPhotos.length} fotoğraf başarıyla yüklendi!`);
       setUploadedPhotos([]);
       setGuestName('');
     } catch (error) {
       console.error('Upload failed:', error);
-      toast.error('Fotoğraf yükleme başarısız oldu');
+      toast.error(`Fotoğraf yükleme başarısız: ${error.message}`);
     } finally {
       setUploading(false);
     }
@@ -84,6 +118,17 @@ const PhotoUpload = () => {
         </div>
 
         <div className="space-y-6">
+          {/* Test Butonu */}
+          <div className="bg-yellow-50 rounded-lg p-4">
+            <button
+              onClick={testFirebaseConnection}
+              className="flex items-center gap-2 px-4 py-2 bg-yellow-600 text-white rounded-lg hover:bg-yellow-700 transition-colors w-full"
+            >
+              <TestTube className="w-4 h-4" />
+              Firebase Bağlantısını Test Et
+            </button>
+          </div>
+
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">
               <User className="w-4 h-4 inline mr-2" />

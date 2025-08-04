@@ -12,8 +12,15 @@ const firebaseConfig = {
   appId: "1:535782432725:web:8da74883f27ec8af3ba75c"
 };
 
+console.log('Initializing Firebase with config:', firebaseConfig);
+
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
 export const storage = getStorage(app);
 export const auth = getAuth(app);
+
+console.log('Firebase initialized successfully');
+console.log('Firestore instance:', db);
+console.log('Storage instance:', storage);
+
 export default app; 
