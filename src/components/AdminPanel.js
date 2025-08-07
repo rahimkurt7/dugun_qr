@@ -1,87 +1,139 @@
 import React, { useState, useEffect } from 'react';
-import { useParams } from 'react-router-dom';
 import { collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
-import { Download, Eye, Users, Calendar, Image as ImageIcon } from 'lucide-react';
+import { Download, Eye, Users, Calendar, Image as ImageIcon, Video, Play, MessageCircle, Mic } from 'lucide-react';
 import { db } from '../firebase';
 import toast from 'react-hot-toast';
-import JSZip from 'jszip';
 
 const AdminPanel = () => {
-  const { eventId } = useParams();
   const [photos, setPhotos] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedPhoto, setSelectedPhoto] = useState(null);
+  const [selectedMedia, setSelectedMedia] = useState(null);
   const [showModal, setShowModal] = useState(false);
 
+  // Sabit event ID
+  const eventId = 'dugun2024';
+
   useEffect(() => {
+    console.log('AdminPanel: Fetching photos for eventId:', eventId);
+    
+    // Önce tüm verileri çekelim (debug için)
+    const allPhotosQuery = query(collection(db, 'photos'));
+    const allPhotosUnsubscribe = onSnapshot(allPhotosQuery, (querySnapshot) => {
+      console.log('AdminPanel: All photos in database:', querySnapshot.size);
+      querySnapshot.forEach((doc) => {
+        const data = doc.data();
+        console.log('AdminPanel: All document:', { id: doc.id, eventId: data.eventId, guestName: data.guestName });
+      });
+    });
+
+    // Sonra filtrelenmiş sorguyu çalıştıralım (orderBy olmadan)
     const q = query(
       collection(db, 'photos'),
-      where('eventId', '==', eventId),
-      orderBy('uploadedAt', 'desc')
+      where('eventId', '==', eventId)
     );
 
     const unsubscribe = onSnapshot(q, (querySnapshot) => {
+      console.log('AdminPanel: Filtered query snapshot received, size:', querySnapshot.size);
       const photosData = [];
       querySnapshot.forEach((doc) => {
+        const data = doc.data();
+        console.log('AdminPanel: Filtered document data:', data);
         photosData.push({
           id: doc.id,
-          ...doc.data()
+          ...data
         });
       });
+      console.log('AdminPanel: Processed photos data:', photosData);
       setPhotos(photosData);
       setLoading(false);
     }, (error) => {
-      console.error('Error fetching photos:', error);
+      console.error('AdminPanel: Error fetching photos:', error);
       setLoading(false);
     });
 
-    return () => unsubscribe();
-  }, [eventId]);
+    return () => {
+      unsubscribe();
+      allPhotosUnsubscribe();
+    };
+  }, []);
 
-  const downloadImage = async (url, filename) => {
+  const downloadSingleFile = async (url, filename) => {
     try {
-      const response = await fetch(url);
-      const blob = await response.blob();
-      const downloadUrl = window.URL.createObjectURL(blob);
+      console.log('Opening file in new tab:', filename, 'from URL:', url);
+      
+      // CORS sorununu çözmek için yeni sekmede aç
       const link = document.createElement('a');
-      link.href = downloadUrl;
-      link.download = filename;
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      
+      // Link'i gizli olarak ekle ve tıkla
+      link.style.display = 'none';
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      window.URL.revokeObjectURL(downloadUrl);
-      toast.success('Fotoğraf indirildi!');
+      
+      toast.success('Dosya yeni sekmede açıldı! Sağ tıklayıp "Farklı Kaydet" seçeneğini kullanabilirsiniz.');
+      console.log('File opened in new tab successfully');
     } catch (error) {
       console.error('Download error:', error);
-      toast.error('İndirme başarısız oldu');
+      toast.error(`Dosya açılamadı: ${error.message}`);
     }
   };
 
-  const downloadAllPhotos = async () => {
-    const zip = new JSZip();
-    let downloadCount = 0;
-
-    for (const photoGroup of photos) {
-      for (const photo of photoGroup.photos) {
-        try {
-          const response = await fetch(photo.url);
-          const blob = await response.blob();
-          const filename = `${photoGroup.guestName}_${photo.name}`;
-          zip.file(filename, blob);
-          downloadCount++;
-        } catch (error) {
-          console.error('Error downloading photo:', error);
+  const downloadAllFiles = async () => {
+    try {
+      console.log('Starting bulk download for', photos.length, 'photo groups');
+      
+      let totalFiles = 0;
+      
+      // Toplam dosya sayısını hesapla
+      photos.forEach(photoGroup => {
+        totalFiles += photoGroup.photos.length;
+      });
+      
+      if (totalFiles === 0) {
+        toast.error('İndirilecek dosya bulunamadı');
+        return;
+      }
+      
+      // CORS sorunu nedeniyle ZIP indirme yerine tüm dosyaları yeni sekmede aç
+      toast.success(`${totalFiles} dosya için linkler hazırlanıyor...`);
+      
+      // Her dosya için ayrı link oluştur
+      const downloadLinks = [];
+      
+      for (const photoGroup of photos) {
+        for (const media of photoGroup.photos) {
+          const filename = `${photoGroup.guestName}_${media.name}`;
+          downloadLinks.push({
+            url: media.url,
+            filename: filename,
+            guestName: photoGroup.guestName
+          });
         }
       }
-    }
-
-    if (downloadCount > 0) {
-      const content = await zip.generateAsync({ type: 'blob' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(content);
-      link.download = `düğün_fotoğrafları_${eventId}.zip`;
-      link.click();
-      toast.success(`${downloadCount} fotoğraf ZIP dosyası olarak indirildi!`);
+      
+      // Tüm linkleri yeni sekmede aç
+      downloadLinks.forEach((link, index) => {
+        setTimeout(() => {
+          const a = document.createElement('a');
+          a.href = link.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.style.display = 'none';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+        }, index * 500); // Her 500ms'de bir dosya aç
+      });
+      
+      toast.success(`${totalFiles} dosya yeni sekmelerde açılıyor! Her dosyayı manuel olarak indirebilirsiniz.`);
+      console.log('Bulk download links opened successfully');
+      
+    } catch (error) {
+      console.error('Failed to prepare bulk download:', error);
+      toast.error(`Toplu indirme hatası: ${error.message}`);
     }
   };
 
@@ -89,6 +141,20 @@ const AdminPanel = () => {
     if (!timestamp) return 'Bilinmiyor';
     const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
     return date.toLocaleString('tr-TR');
+  };
+
+  const isVideo = (media) => {
+    return media.type && media.type.startsWith('video/');
+  };
+
+  const isAudio = (media) => {
+    return media.type && media.type.startsWith('audio/');
+  };
+
+  const getMediaIcon = (media) => {
+    if (isVideo(media)) return <Video className="w-4 h-4" />;
+    if (isAudio(media)) return <Mic className="w-4 h-4" />;
+    return <ImageIcon className="w-4 h-4" />;
   };
 
   if (loading) {
@@ -104,12 +170,13 @@ const AdminPanel = () => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-purple-600 to-blue-600 p-4">
-      <div className="max-w-6xl mx-auto">
+      <div className="max-w-7xl mx-auto">
         <div className="bg-white rounded-2xl shadow-2xl p-8 mb-6">
           <div className="flex items-center justify-between mb-6">
             <div>
               <h1 className="text-3xl font-bold text-gray-800 mb-2">Admin Paneli</h1>
               <p className="text-gray-600">Etkinlik ID: {eventId}</p>
+              <p className="text-sm text-gray-500">Debug: {photos.length} paylaşım bulundu</p>
             </div>
             <div className="flex items-center gap-4">
               <div className="text-center">
@@ -120,18 +187,18 @@ const AdminPanel = () => {
                 <div className="text-2xl font-bold text-purple-600">
                   {photos.reduce((total, photo) => total + photo.photos.length, 0)}
                 </div>
-                <div className="text-sm text-gray-600">Fotoğraf</div>
+                <div className="text-sm text-gray-600">Medya</div>
               </div>
             </div>
           </div>
 
           {photos.length > 0 && (
             <button
-              onClick={downloadAllPhotos}
+              onClick={downloadAllFiles}
               className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
             >
               <Download className="w-4 h-4" />
-              Tüm Fotoğrafları İndir (ZIP)
+              Tüm Dosyaları Yeni Sekmede Aç
             </button>
           )}
         </div>
@@ -139,8 +206,8 @@ const AdminPanel = () => {
         {photos.length === 0 ? (
           <div className="bg-white rounded-2xl shadow-2xl p-8 text-center">
             <ImageIcon className="w-16 h-16 text-gray-400 mx-auto mb-4" />
-            <h2 className="text-xl font-semibold text-gray-800 mb-2">Henüz Fotoğraf Yok</h2>
-            <p className="text-gray-600">Misafirler fotoğraf yüklediğinde burada görünecek</p>
+            <h2 className="text-xl font-semibold text-gray-800 mb-2">Henüz Medya Yok</h2>
+            <p className="text-gray-600">Misafirler medya yüklediğinde burada görünecek</p>
           </div>
         ) : (
           <div className="grid gap-6">
@@ -156,46 +223,91 @@ const AdminPanel = () => {
                           <Calendar className="w-4 h-4" />
                           {formatDate(photoGroup.uploadedAt)}
                         </span>
-                        <span>{photoGroup.photos.length} fotoğraf</span>
+                        <span>{photoGroup.photos.length} medya</span>
                       </div>
                     </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                  {photoGroup.photos.map((photo, index) => (
+                {/* Misafir Notu */}
+                {photoGroup.guestNote && (
+                  <div className="mb-4 p-4 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl border-l-4 border-blue-400">
+                    <div className="flex items-start gap-2">
+                      <MessageCircle className="w-5 h-5 text-blue-500 mt-0.5 flex-shrink-0" />
+                      <div>
+                        <p className="text-sm font-medium text-blue-800 mb-1">Misafir Notu:</p>
+                        <p className="text-sm text-gray-700 leading-relaxed">{photoGroup.guestNote}</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+                  {photoGroup.photos.map((media, index) => (
                     <div key={index} className="relative group">
-                      <img
-                        src={photo.url}
-                        alt={photo.name}
-                        className="w-full h-32 object-cover rounded-lg cursor-pointer transition-transform group-hover:scale-105"
-                        onClick={() => {
-                          setSelectedPhoto(photo);
-                          setShowModal(true);
-                        }}
-                      />
-                      <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-20 transition-all rounded-lg flex items-center justify-center">
+                      {isVideo(media) ? (
+                        <div className="w-full h-40 bg-gray-200 rounded-xl border-2 border-purple-100 flex items-center justify-center cursor-pointer transition-transform group-hover:scale-105"
+                             onClick={() => {
+                               setSelectedMedia(media);
+                               setShowModal(true);
+                             }}>
+                          <div className="text-center">
+                            <Video className="w-10 h-10 text-purple-500 mx-auto mb-2" />
+                            <p className="text-xs text-gray-600">{media.name}</p>
+                          </div>
+                        </div>
+                      ) : isAudio(media) ? (
+                        <div className="w-full h-40 bg-gray-200 rounded-xl border-2 border-purple-100 flex items-center justify-center cursor-pointer transition-transform group-hover:scale-105"
+                             onClick={() => {
+                               setSelectedMedia(media);
+                               setShowModal(true);
+                             }}>
+                          <div className="text-center">
+                            <Mic className="w-10 h-10 text-purple-500 mx-auto mb-2" />
+                            <p className="text-xs text-gray-600">{media.name}</p>
+                          </div>
+                        </div>
+                      ) : (
+                        <img
+                          src={media.url}
+                          alt={media.name}
+                          className="w-full h-40 object-cover rounded-xl cursor-pointer transition-transform group-hover:scale-105 border-2 border-purple-100"
+                          onClick={() => {
+                            setSelectedMedia(media);
+                            setShowModal(true);
+                          }}
+                        />
+                      )}
+                      
+                      <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-20 transition-all rounded-xl flex items-center justify-center">
                         <div className="opacity-0 group-hover:opacity-100 transition-opacity flex gap-2">
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              downloadImage(photo.url, `${photoGroup.guestName}_${photo.name}`);
+                              downloadSingleFile(media.url, `${photoGroup.guestName}_${media.name}`);
                             }}
                             className="p-2 bg-white rounded-full shadow-lg hover:bg-gray-100 transition-colors"
+                            title="İndir"
                           >
                             <Download className="w-4 h-4 text-gray-700" />
                           </button>
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              setSelectedPhoto(photo);
+                              setSelectedMedia(media);
                               setShowModal(true);
                             }}
                             className="p-2 bg-white rounded-full shadow-lg hover:bg-gray-100 transition-colors"
+                            title={isVideo(media) ? "Oynat" : isAudio(media) ? "Dinle" : "Büyüt"}
                           >
-                            <Eye className="w-4 h-4 text-gray-700" />
+                            {isVideo(media) ? <Play className="w-4 h-4 text-gray-700" /> : isAudio(media) ? <Play className="w-4 h-4 text-gray-700" /> : <Eye className="w-4 h-4 text-gray-700" />}
                           </button>
                         </div>
+                      </div>
+                      
+                      <div className="absolute bottom-2 left-2 bg-black bg-opacity-50 text-white text-xs px-2 py-1 rounded flex items-center gap-1">
+                        {getMediaIcon(media)}
+                        {Math.round(media.size / 1024)}KB
                       </div>
                     </div>
                   ))}
@@ -206,12 +318,14 @@ const AdminPanel = () => {
         )}
       </div>
 
-      {/* Modal */}
-      {showModal && selectedPhoto && (
+      {/* Media Preview Modal */}
+      {showModal && selectedMedia && (
         <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-4xl max-h-[90vh] overflow-hidden">
+          <div className="bg-white rounded-2xl max-w-5xl max-h-[90vh] overflow-hidden">
             <div className="p-4 border-b flex items-center justify-between">
-              <h3 className="font-semibold text-gray-800">Fotoğraf Önizleme</h3>
+              <h3 className="font-semibold text-gray-800">
+                {isVideo(selectedMedia) ? 'Video Önizleme' : isAudio(selectedMedia) ? 'Ses Önizleme' : 'Fotoğraf Önizleme'}
+              </h3>
               <button
                 onClick={() => setShowModal(false)}
                 className="text-gray-500 hover:text-gray-700"
@@ -220,18 +334,40 @@ const AdminPanel = () => {
               </button>
             </div>
             <div className="p-4">
-              <img
-                src={selectedPhoto.url}
-                alt={selectedPhoto.name}
-                className="w-full h-auto max-h-[70vh] object-contain"
-              />
+              {isVideo(selectedMedia) ? (
+                <video
+                  src={selectedMedia.url}
+                  controls
+                  className="w-full h-auto max-h-[70vh] object-contain"
+                >
+                  Tarayıcınız video oynatmayı desteklemiyor.
+                </video>
+              ) : isAudio(selectedMedia) ? (
+                <div className="text-center py-8">
+                  <Mic className="w-16 h-16 text-purple-500 mx-auto mb-4" />
+                  <audio
+                    src={selectedMedia.url}
+                    controls
+                    className="w-full max-w-md mx-auto"
+                  >
+                    Tarayıcınız ses oynatmayı desteklemiyor.
+                  </audio>
+                  <p className="text-sm text-gray-600 mt-2">{selectedMedia.name}</p>
+                </div>
+              ) : (
+                <img
+                  src={selectedMedia.url}
+                  alt={selectedMedia.name}
+                  className="w-full h-auto max-h-[70vh] object-contain"
+                />
+              )}
             </div>
             <div className="p-4 border-t flex justify-between items-center">
               <div className="text-sm text-gray-600">
-                {selectedPhoto.name} • {Math.round(selectedPhoto.size / 1024)}KB
+                {selectedMedia.name} • {Math.round(selectedMedia.size / 1024)}KB
               </div>
               <button
-                onClick={() => downloadImage(selectedPhoto.url, selectedPhoto.name)}
+                onClick={() => downloadSingleFile(selectedMedia.url, selectedMedia.name)}
                 className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors"
               >
                 <Download className="w-4 h-4" />

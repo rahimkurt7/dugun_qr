@@ -13,8 +13,8 @@ function App() {
         <Toaster position="top-right" />
         <Routes>
           <Route path="/" element={<QRCodeGenerator />} />
-          <Route path="/upload/:eventId" element={<PhotoUpload />} />
-          <Route path="/admin/:eventId" element={<AdminPanel />} />
+          <Route path="/upload" element={<PhotoUpload />} />
+          <Route path="/admin" element={<AdminPanel />} />
         </Routes>
       </div>
     </Router>
