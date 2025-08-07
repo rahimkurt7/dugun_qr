@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
-import { Download, Eye, Users, Calendar, Image as ImageIcon, Video, Play, MessageCircle, Mic } from 'lucide-react';
+import { Download, Eye, Users, Calendar, Image as ImageIcon, Video, Play, MessageCircle, Mic, Lock, Unlock } from 'lucide-react';
 import { db } from '../firebase';
 import toast from 'react-hot-toast';
 
@@ -9,11 +9,28 @@ const AdminPanel = () => {
   const [loading, setLoading] = useState(true);
   const [selectedMedia, setSelectedMedia] = useState(null);
   const [showModal, setShowModal] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [password, setPassword] = useState('');
+  const [showPasswordForm, setShowPasswordForm] = useState(true);
 
   // Sabit event ID
   const eventId = 'dugun2024';
+  
+  // Admin şifresi (gerçek uygulamada bu daha güvenli olmalı)
+  const ADMIN_PASSWORD = 'alikubra2025';
 
   useEffect(() => {
+    // Sayfa yüklendiğinde şifre kontrolü yap
+    const savedAuth = localStorage.getItem('adminAuthenticated');
+    if (savedAuth === 'true') {
+      setIsAuthenticated(true);
+      setShowPasswordForm(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
     console.log('AdminPanel: Fetching photos for eventId:', eventId);
     
     // Önce tüm verileri çekelim (debug için)
@@ -55,7 +72,27 @@ const AdminPanel = () => {
       unsubscribe();
       allPhotosUnsubscribe();
     };
-  }, []);
+  }, [isAuthenticated]);
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    if (password === ADMIN_PASSWORD) {
+      setIsAuthenticated(true);
+      setShowPasswordForm(false);
+      localStorage.setItem('adminAuthenticated', 'true');
+      toast.success('Giriş başarılı!');
+    } else {
+      toast.error('Yanlış şifre!');
+      setPassword('');
+    }
+  };
+
+  const handleLogout = () => {
+    setIsAuthenticated(false);
+    setShowPasswordForm(true);
+    localStorage.removeItem('adminAuthenticated');
+    toast.success('Çıkış yapıldı!');
+  };
 
   const downloadSingleFile = async (url, filename) => {
     try {
@@ -157,6 +194,75 @@ const AdminPanel = () => {
     return <ImageIcon className="w-4 h-4" />;
   };
 
+  // Şifre formu
+  if (showPasswordForm) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl shadow-2xl p-8 max-w-md w-full">
+          <div className="text-center mb-8">
+            <div className="relative mb-6">
+              <div className="w-24 h-24 mx-auto rounded-full overflow-hidden border-4 border-purple-200 shadow-lg">
+                <img 
+                  src="/anagorsel.jpg" 
+                  alt="Ali & Kübra" 
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="absolute -top-2 -right-2">
+                <Lock className="w-6 h-6 text-purple-500" />
+              </div>
+            </div>
+            
+            <h1 className="text-3xl font-bold text-gray-800 mb-2">Admin Paneli</h1>
+            <p className="text-purple-600 font-medium mb-2">Giriş Gerekli</p>
+            <div className="w-20 h-1 bg-gradient-to-r from-purple-400 to-blue-500 mx-auto rounded-full mb-4"></div>
+            
+            <div className="bg-gradient-to-r from-purple-50 to-blue-50 rounded-2xl p-6">
+              <Lock className="w-12 h-12 text-purple-500 mx-auto mb-4" />
+              <h2 className="text-xl font-semibold text-gray-800 mb-2">
+                Şifre ile Giriş Yapın
+              </h2>
+              <p className="text-gray-600 text-sm">
+                Bu sayfaya erişmek için admin şifresini girmeniz gerekiyor.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-6">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                <Lock className="w-4 h-4 inline mr-2 text-purple-500" />
+                Admin Şifresi
+              </label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Şifrenizi girin"
+                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-colors"
+                required
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full flex items-center justify-center gap-3 px-6 py-4 bg-gradient-to-r from-purple-500 to-blue-600 text-white rounded-xl hover:from-purple-600 hover:to-blue-700 transition-all duration-300 shadow-lg hover:shadow-xl transform hover:scale-105"
+            >
+              <Unlock className="w-5 h-5" />
+              Giriş Yap
+            </button>
+          </form>
+
+          <div className="mt-6 text-center">
+            <p className="text-xs text-gray-500">
+              💝 Ali & Kübra Nişan Töreni Admin Paneli
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
@@ -189,6 +295,13 @@ const AdminPanel = () => {
                 </div>
                 <div className="text-sm text-gray-600">Medya</div>
               </div>
+              <button
+                onClick={handleLogout}
+                className="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors flex items-center gap-2"
+              >
+                <Lock className="w-4 h-4" />
+                Çıkış
+              </button>
             </div>
           </div>
 
